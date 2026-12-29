@@ -15,7 +15,6 @@ on:
 permissions:
   contents: write
   id-token: write
-  packages: write
 
 concurrency:
   group: publish-${{ github.ref }}
@@ -67,33 +66,11 @@ jobs:
       - run: mkdir artifacts
       - run: npm pack --pack-destination artifacts
 
-      # En los dos registros se publica el mismo tarball ya verificado, no uno
-      # nuevo: repetir el empaquetado daría un fichero distinto del comprobado.
-      # La ruta lleva `./` a propósito: sin él, npm interpreta `artifacts/x.tgz`
-      # como el atajo de GitHub `usuario/repo` e intenta clonarlo por git.
+      # Se publica el tarball ya verificado, no uno nuevo: repetir el
+      # empaquetado daría un fichero distinto del comprobado. La ruta lleva `./`
+      # a propósito: sin él, npm interpreta `artifacts/x.tgz` como el atajo de
+      # GitHub `usuario/repo` e intenta clonarlo por git.
       #
-      # GitHub Packages va primero porque se autentica con el token del propio
-      # workflow y no depende de nada configurado fuera.
-      - name: Publicar en GitHub Packages
-        env:
-          NODE_AUTH_TOKEN: ${{ github.token }}
-        run: |
-          # setup-node apunta npm a un .npmrc temporal vía NPM_CONFIG_USERCONFIG,
-          # así que escribir en ~/.npmrc no tendría ningún efecto. El salto de
-          # línea inicial tampoco es cosmético: ese fichero no termina en salto,
-          # y un append pegado a la última línea produce
-          # `registry=https://registry.npmjs.org///npm.pkg…`, dejando a npm sin
-          # registro válido y sin credencial.
-          printf '\n//npm.pkg.github.com/:_authToken=%s\n' "${NODE_AUTH_TOKEN}" >> "${NPM_CONFIG_USERCONFIG:-${HOME}/.npmrc}"
-          # Idempotente: si un intento anterior ya la publicó aquí, se salta y el
-          # workflow puede repetirse hasta completar npm y la release.
-          VERSION="$(tar -xzOf ./artifacts/*.tgz package/package.json | node -p "JSON.parse(require('fs').readFileSync(0)).version")"
-          if npm view "$(node -p "require('./package.json').name")@${VERSION}" version --registry=https://npm.pkg.github.com >/dev/null 2>&1; then
-            echo "Ya publicada en GitHub Packages"
-          else
-            npm publish ./artifacts/*.tgz --tag "${{ steps.destino.outputs.dist_tag }}" --registry=https://npm.pkg.github.com
-          fi
-
       # npm se autentica por OIDC: este fichero debe estar dado de alta como
       # publicador de confianza del paquete, con el entorno `npm`.
       - name: Publicar en npm
